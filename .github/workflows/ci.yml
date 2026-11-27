@@ -152,7 +152,8 @@ jobs:
       - name: Run OWASP ZAP Baseline Scan
         run: |
           mkdir -p zap-reports
-          chmod 777 zap-reports
+          sudo chown 1000:1000 zap-reports
+          chmod 750 zap-reports
 
           ZAP_EXIT=0
 
@@ -165,6 +166,8 @@ jobs:
             -r zap-report.html \
             -J zap-report.json \
             || ZAP_EXIT=$?
+
+          sudo chown -R "$(id -u):$(id -g)" zap-reports
 
           echo "ZAP exit code: $ZAP_EXIT"
 
