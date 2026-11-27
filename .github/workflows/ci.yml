@@ -90,7 +90,9 @@ jobs:
       # Test Docker container
       - name: Test Docker image
         run: |
-          docker run -d --name cybertips-test -p 127.0.0.1:8080:8080 "$DOCKER_IMAGE_NAME"
+          docker run -d --name cybertips-test \
+            -p 127.0.0.1:8080:8080 "$DOCKER_IMAGE_NAME"
+
           trap 'docker logs cybertips-test; docker rm -f cybertips-test' EXIT
 
           sleep 10
@@ -128,6 +130,108 @@ jobs:
         with:
           name: trivy-report
           path: trivy-report.txt
+
+      # Start application for dynamic security testing
+      - name: Start CyberTips for OWASP ZAP
+        run: |
+          docker network create cybertips-dast
+
+          docker run -d \
+            --name cybertips-dast-app \
+            --network cybertips-dast \
+            -p 127.0.0.1:8080:8080 \
+            "$DOCKER_IMAGE_NAME"
+
+          curl --fail --retry 10 \
+            --retry-all-errors \
+            --retry-delay 3 \
+            --max-time 10 \
+            http://localhost:8080/actuator/health
+
+      # OWASP ZAP dynamic security analysis
+      - name: Run OWASP ZAP Baseline Scan
+        run: |
+          mkdir -p zap-reports
+          chmod 777 zap-reports
+
+          ZAP_EXIT=0
+
+          docker run --rm \
+            --network cybertips-dast \
+            -v "${{ github.workspace }}/zap-reports:/zap/wrk:rw" \
+            ghcr.io/zaproxy/zaproxy:stable \
+            zap-baseline.py \
+            -t http://cybertips-dast-app:8080 \
+            -r zap-report.html \
+            -J zap-report.json \
+            || ZAP_EXIT=$?
+
+          echo "ZAP exit code: $ZAP_EXIT"
+
+          if [ "$ZAP_EXIT" -ne 0 ] && [ "$ZAP_EXIT" -ne 2 ]; then
+            exit "$ZAP_EXIT"
+          fi
+
+      # Evaluate ZAP findings by severity
+      - name: Evaluate OWASP ZAP security results
+        run: |
+          python3 - <<'PY'
+          import json
+          import sys
+
+          with open("zap-reports/zap-report.json", encoding="utf-8") as f:
+              report = json.load(f)
+
+          sites = report.get("site", [])
+
+          if not sites:
+              sys.exit("ERROR: No scanned sites found in ZAP report.")
+
+          counts = {
+              0: 0,
+              1: 0,
+              2: 0,
+              3: 0
+          }
+
+          for site in sites:
+              for alert in site["alerts"]:
+                  risk = int(alert["riskcode"])
+                  counts[risk] += 1
+                  print(f'{alert["name"]} - {alert["riskdesc"]}')
+
+          print("\nOWASP ZAP Security Summary")
+          print(f"High: {counts[3]}")
+          print(f"Medium: {counts[2]}")
+          print(f"Low: {counts[1]}")
+          print(f"Informational: {counts[0]}")
+
+          if counts[1] + counts[2] + counts[3] > 0:
+              sys.exit("Security Gate FAILED: Security alerts detected.")
+
+          print("Security Gate PASSED: No Low, Medium or High alerts.")
+          PY
+
+      # Upload OWASP ZAP reports
+      - name: Upload OWASP ZAP reports
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: owasp-zap-report
+          path: zap-reports/
+
+      # Clean up DAST environment
+      - name: Clean up OWASP ZAP environment
+        if: always()
+        run: |
+          if docker container inspect cybertips-dast-app >/dev/null 2>&1; then
+            docker logs cybertips-dast-app
+            docker rm -f cybertips-dast-app
+          fi
+
+          if docker network inspect cybertips-dast >/dev/null 2>&1; then
+            docker network rm cybertips-dast
+          fi
 
       # Authenticate to Docker Hub
       - name: Login to Docker Hub
