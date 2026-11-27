@@ -21,12 +21,26 @@ jobs:
         with:
           fetch-depth: 0
 
-      # Gitleaks security scan
+      # Gitleaks full history scan
       - name: Run Gitleaks scan
-        uses: gitleaks/gitleaks-action@v3
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GITLEAKS_LOG_OPTS: "--all"
+        run: |
+          docker run --rm \
+            -v "${{ github.workspace }}:/repo" \
+            ghcr.io/gitleaks/gitleaks:v8.24.3 \
+            git /repo \
+            --log-opts="--all" \
+            --redact \
+            --report-format=sarif \
+            --report-path=/repo/results.sarif \
+            --exit-code=1
+
+      # Upload Gitleaks report
+      - name: Upload Gitleaks report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gitleaks-report
+          path: results.sarif
 
       # Install Java
       - name: Set up JDK 21
