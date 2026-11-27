@@ -37,7 +37,7 @@ jobs:
       # Upload Gitleaks report
       - name: Upload Gitleaks report
         if: always()
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v6
         with:
           name: gitleaks-report
           path: results.sarif
@@ -60,3 +60,11 @@ jobs:
       # Build Docker image
       - name: Build Docker image
         run: docker build --pull -t "$DOCKER_IMAGE_NAME" .
+
+      # Test Docker container
+      - name: Test Docker image
+        run: |
+          docker run -d --name cybertips-test -p 127.0.0.1:8080:8080 "$DOCKER_IMAGE_NAME"
+          trap 'docker rm -f cybertips-test' EXIT
+          curl --fail --retry 10 --retry-connrefused --retry-delay 3 http://localhost:8080
+          curl --fail http://localhost:8080/actuator/health
