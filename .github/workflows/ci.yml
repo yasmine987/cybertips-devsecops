@@ -12,7 +12,7 @@ jobs:
     runs-on: ubuntu-latest
 
     env:
-      DOCKER_IMAGE_NAME: ${{ secrets.DOCKERHUB_USERNAME }}/cybertips:latest
+      DOCKER_IMAGE_NAME: cybertips:latest
 
     steps:
       # Checkout the code
@@ -37,7 +37,7 @@ jobs:
       # Upload Gitleaks report
       - name: Upload Gitleaks report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: gitleaks-report
           path: results.sarif
@@ -56,3 +56,7 @@ jobs:
       # Build Maven
       - name: Build Java project with Maven
         run: mvn clean package
+
+      # Build Docker image
+      - name: Build Docker image
+        run: docker build --pull -t "$DOCKER_IMAGE_NAME" .
