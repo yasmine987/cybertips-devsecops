@@ -2,6 +2,10 @@ FROM eclipse-temurin:21-jre-alpine
 
 WORKDIR /app
 
+# Update system packages
+RUN apk upgrade --no-cache
+
+# Create a non-root user
 RUN addgroup -S cybergroup && \
     adduser -S cyberuser -G cybergroup
 
