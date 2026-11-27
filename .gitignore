@@ -1,0 +1,8 @@
+target/
+.vscode/
+.idea/
+*.log
+.env
+.env.*
+*.pem
+*.key
